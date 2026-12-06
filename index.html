@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ボンゴ - ブラウザで叩けるボンゴ</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;overflow-x:hidden}
+body{font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;background:#1d1710;color:#f5ead9;line-height:1.6}
+main{max-width:860px;margin:0 auto;padding:16px}
+h1{font-size:1.7rem;margin:8px 0 4px;text-align:center}
+.sub{text-align:center;color:#d8c5a5;margin:0 0 16px}
+section{background:#2a2118;border:1px solid #4a3826;border-radius:12px;padding:16px;margin:0 0 16px}
+h2{font-size:1.1rem;margin:0 0 10px}
+button{background:#c97b2d;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:.95rem;cursor:pointer;margin:2px}
+button:hover{background:#e08f3a}
+button:disabled{opacity:.45;cursor:default}
+button.secondary{background:#54432c}
+button.recording{background:#c22f2f}
+input[type=range]{width:100%;max-width:320px;vertical-align:middle}
+select,input[type=file]{background:#3a2d1d;color:#f5ead9;border:1px solid #6b543a;border-radius:6px;padding:6px}
+.drums{display:flex;gap:16px;justify-content:center;align-items:flex-end;flex-wrap:wrap;margin:8px 0}
+.drum-wrap{text-align:center}
+.drum{position:relative;border-radius:50%;background:radial-gradient(circle at 50% 42%,#f3ddba 0%,#e3c491 55%,#b98d54 100%);border:10px solid #6e4520;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none;margin:0 auto}
+.drum.macho{width:210px;height:210px}
+.drum.hembra{width:170px;height:170px}
+.drum.hit{animation:vibe .18s ease-out}
+@keyframes vibe{0%{transform:scale(1)}30%{transform:scale(1.05)}100%{transform:scale(1)}}
+.ripple{position:absolute;border:3px solid rgba(160,90,20,.7);border-radius:50%;pointer-events:none;animation:rip .45s ease-out forwards;transform:translate(-50%,-50%)}
+@keyframes rip{from{width:10px;height:10px;opacity:1}to{width:120px;height:120px;opacity:0}}
+.drum-name{margin-top:6px;font-weight:bold}
+.key-hint{color:#d8c5a5;font-size:.85rem}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
+.status{font-weight:bold}
+.beat-dot{display:inline-block;width:18px;height:18px;border-radius:50%;background:#54432c;margin-right:8px;vertical-align:middle}
+.beat-dot.on{background:#ffb347}
+#judge{font-size:1.3rem;font-weight:bold;min-height:1.6em}
+.zone-note{font-size:.85rem;color:#d8c5a5}
+@media(max-width:520px){.drum.macho{width:160px;height:160px}.drum.hembra{width:135px;height:135px}}
+</style>
+</head>
+<body>
+<main>
+<h1>ボンゴ</h1>
+<p class="sub">ブラウザで叩けるボンゴです。音は Web Audio API でその場で合成しています（音源ファイル不要）。</p>
+
+<section aria-label="ボンゴ本体">
+<div class="drums">
+  <div class="drum-wrap">
+    <div class="drum macho" id="drum-macho" role="button" aria-label="マチョ（低いドラム）" tabindex="0"></div>
+    <div class="drum-name">マチョ（低い方）</div>
+    <div class="key-hint">中心: F キー / 縁: D キー</div>
+  </div>
+  <div class="drum-wrap">
+    <div class="drum hembra" id="drum-hembra" role="button" aria-label="ヘンブラ（高いドラム）" tabindex="0"></div>
+    <div class="drum-name">ヘンブラ（高い方）</div>
+    <div class="key-hint">中心: J キー / 縁: K キー</div>
+  </div>
+</div>
+<p class="zone-note">叩く位置で音が変わります。中心 = トーン（低めの丸い音）、縁 = スラップ（高めで短い音）。ドラムの中心寄りか外寄りかで自動判定します。</p>
+<div class="row">
+  <label>音量 <input type="range" id="volume" min="0" max="100" value="80"></label>
+  <label>チューニング <input type="range" id="tuning" min="-30" max="30" value="0"> <span id="tuning-val">0</span></label>
+</div>
+</section>
+
+<section aria-label="録音と再生">
+<h2>演奏の記録と再生</h2>
+<p>マイク録音ではありません。叩いたドラム・音の種類・タイミングを記録し、その演奏を再生する機能です。</p>
+<div class="row">
+  <button id="rec-btn">● 録音開始</button>
+  <button id="play-btn" disabled>▶ 再生</button>
+  <button id="clear-btn" class="secondary" disabled>クリア</button>
+  <label>再生速度
+    <select id="speed"><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="1.5">1.5x</option><option value="2">2x</option></select>
+  </label>
+  <label><input type="checkbox" id="loop"> ループ再生</label>
+</div>
+<div class="row">
+  <span class="status" id="rec-status">未録音</span>
+  <span id="rec-info">ヒット数: 0 / 長さ: 0.0 秒</span>
+</div>
+<div class="row">
+  <button id="download-btn" class="secondary" disabled>JSONでダウンロード</button>
+  <label>JSONを読み込む <input type="file" id="import-file" accept="application/json,.json"></label>
+</div>
+</section>
+
+<section aria-label="リズム練習">
+<h2>リズム練習</h2>
+<div class="row">
+  <label>お手本パターン
+    <select id="pattern">
+      <option value="basic8">基本の8ビート</option>
+      <option value="martillo">マーチャ（マルティージョ風）</option>
+      <option value="syncopation">シンコペーション</option>
+    </select>
+  </label>
+  <button id="demo-btn">お手本を再生</button>
+  <button id="practice-btn">練習スタート</button>
+</div>
+<div id="judge" aria-live="polite"></div>
+<div id="score">スコア: -</div>
+<p class="zone-note">練習スタートを押してから、お手本と同じタイミングで叩いてください。タイミングの近さで Perfect / Good / Miss と判定します。</p>
+</section>
+
+<section aria-label="メトロノーム">
+<h2>メトロノーム</h2>
+<div class="row">
+  <span class="beat-dot" id="beat-dot"></span>
+  <label>BPM <input type="range" id="bpm" min="40" max="200" value="100"> <span id="bpm-val">100</span></label>
+  <button id="metro-btn">メトロノーム ON</button>
+</div>
+</section>
+
+<p class="zone-note">使い方: ドラムをクリック／タップするか、キーボード（D / F / J / K）で叩けます。録音中は赤いボタン表示になります。</p>
+</main>
+
+<script>
+'use strict';
+// LOGIC-START
+// 純粋ロジック（テスト対象）: 音パラメータ、位置判定、タイミング判定、再生スケジュール
+var BONGO_BASE_FREQ = { macho: 180, hembra: 260 };
+function classifyZone(ratio) { return ratio <= 0.55 ? 'center' : 'edge'; }
+function drumParams(drum, zone, tuningPercent) {
+  var base = BONGO_BASE_FREQ[drum];
+  var tune = 1 + (tuningPercent || 0) / 100;
+  if (zone === 'edge') return { freq: base * 1.8 * tune, gain: 0.7, decay: 0.12, type: 'slap' };
+  return { freq: base * tune, gain: 1.0, decay: 0.35, type: 'tone' };
+}
+function judgeTiming(diffMs) {
+  var a = Math.abs(diffMs);
+  if (a <= 50) return 'Perfect';
+  if (a <= 120) return 'Good';
+  return 'Miss';
+}
+function beatToMs(beat, bpm) { return beat * 60000 / bpm; }
+function playbackSchedule(events, speed) {
+  return events.map(function (e) { return { t: e.t / speed, drum: e.drum, zone: e.zone }; });
+}
+function recordingDurationMs(events) {
+  if (!events.length) return 0;
+  return events[events.length - 1].t;
+}
+function scoreHits(judgements) {
+  var s = 0;
+  judgements.forEach(function (j) { if (j === 'Perfect') s += 100; else if (j === 'Good') s += 50; });
+  return s;
+}
+var PATTERNS = {
+  basic8: { name: '基本の8ビート', events: [
+    { beat: 0, drum: 'macho', zone: 'center' }, { beat: 0.5, drum: 'hembra', zone: 'center' },
+    { beat: 1, drum: 'macho', zone: 'center' }, { beat: 1.5, drum: 'hembra', zone: 'center' },
+    { beat: 2, drum: 'macho', zone: 'center' }, { beat: 2.5, drum: 'hembra', zone: 'center' },
+    { beat: 3, drum: 'macho', zone: 'center' }, { beat: 3.5, drum: 'hembra', zone: 'edge' } ] },
+  martillo: { name: 'マーチャ（マルティージョ風）', events: [
+    { beat: 0, drum: 'macho', zone: 'center' }, { beat: 0.5, drum: 'hembra', zone: 'center' },
+    { beat: 1, drum: 'hembra', zone: 'center' }, { beat: 1.5, drum: 'macho', zone: 'center' },
+    { beat: 2, drum: 'hembra', zone: 'center' }, { beat: 2.5, drum: 'macho', zone: 'center' },
+    { beat: 3, drum: 'hembra', zone: 'center' }, { beat: 3.5, drum: 'hembra', zone: 'edge' } ] },
+  syncopation: { name: 'シンコペーション', events: [
+    { beat: 0, drum: 'macho', zone: 'center' }, { beat: 0.75, drum: 'hembra', zone: 'center' },
+    { beat: 1.5, drum: 'hembra', zone: 'edge' }, { beat: 2, drum: 'macho', zone: 'center' },
+    { beat: 2.75, drum: 'hembra', zone: 'center' }, { beat: 3.5, drum: 'macho', zone: 'edge' } ] }
+};
+// LOGIC-END
+
+var audioCtx = null;
+function ctx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+function volumeVal() { return document.getElementById('volume').value / 100; }
+function tuningVal() { return Number(document.getElementById('tuning').value); }
+
+function playDrum(drum, zone) {
+  var ac = ctx();
+  var p = drumParams(drum, zone, tuningVal());
+  var t = ac.currentTime;
+  var osc = ac.createOscillator();
+  var gain = ac.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(p.freq * 1.6, t);
+  osc.frequency.exponentialRampToValueAtTime(p.freq, t + 0.03);
+  gain.gain.setValueAtTime(p.gain * volumeVal(), t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + p.decay);
+  osc.connect(gain); gain.connect(ac.destination);
+  osc.start(t); osc.stop(t + p.decay + 0.05);
+  if (zone === 'edge') {
+    var len = ac.sampleRate * 0.05;
+    var buf = ac.createBuffer(1, len, ac.sampleRate);
+    var d = buf.getChannelData(0);
+    for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    var noise = ac.createBufferSource(); noise.buffer = buf;
+    var bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2500;
+    var ng = ac.createGain(); ng.gain.value = 0.35 * volumeVal();
+    noise.connect(bp); bp.connect(ng); ng.connect(ac.destination);
+    noise.start(t);
+  }
+  animateDrum(drum, zone);
+}
+
+function animateDrum(drum, zone) {
+  var el = document.getElementById('drum-' + drum);
+  if (!el) return;
+  el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit');
+  var rip = document.createElement('div');
+  rip.className = 'ripple';
+  rip.style.left = (zone === 'edge' ? '78%' : '50%');
+  rip.style.top = (zone === 'edge' ? '30%' : '50%');
+  el.appendChild(rip);
+  setTimeout(function () { rip.remove(); }, 500);
+}
+
+// 録音（演奏イベントの記録）
+var recording = false, recStart = 0, recEvents = [], recTimer = null;
+function updateRecInfo() {
+  document.getElementById('rec-info').textContent =
+    'ヒット数: ' + recEvents.length + ' / 長さ: ' + (recordingDurationMs(recEvents) / 1000).toFixed(1) + ' 秒';
+  var has = recEvents.length > 0;
+  document.getElementById('play-btn').disabled = !has;
+  document.getElementById('clear-btn').disabled = !has;
+  document.getElementById('download-btn').disabled = !has;
+}
+function onHit(drum, zone) {
+  playDrum(drum, zone);
+  var now = performance.now();
+  if (recording) { recEvents.push({ t: Math.round(now - recStart), drum: drum, zone: zone }); updateRecInfo(); }
+  if (practice.active) judgePractice(drum, zone, now);
+}
+document.getElementById('rec-btn').addEventListener('click', function () {
+  var btn = this, status = document.getElementById('rec-status');
+  if (!recording) {
+    recording = true; recEvents = []; recStart = performance.now();
+    btn.textContent = '■ 録音停止'; btn.classList.add('recording');
+    status.textContent = '● 録音中…';
+    recTimer = setInterval(updateRecInfo, 200);
+  } else {
+    recording = false; clearInterval(recTimer);
+    btn.textContent = '● 録音開始'; btn.classList.remove('recording');
+    status.textContent = '録音完了（' + recEvents.length + ' ヒット）';
+  }
+  updateRecInfo();
+});
+document.getElementById('clear-btn').addEventListener('click', function () {
+  recEvents = []; stopPlayback();
+  document.getElementById('rec-status').textContent = '未録音'; updateRecInfo();
+});
+
+// 再生
+var playTimers = [], playing = false;
+function stopPlayback() { playTimers.forEach(clearTimeout); playTimers = []; playing = false; }
+function playRecording() {
+  if (!recEvents.length) return;
+  stopPlayback(); playing = true;
+  var speed = Number(document.getElementById('speed').value);
+  var loop = document.getElementById('loop').checked;
+  var sched = playbackSchedule(recEvents, speed);
+  var total = recordingDurationMs(recEvents) / speed;
+  sched.forEach(function (e) {
+    playTimers.push(setTimeout(function () { playDrum(e.drum, e.zone); }, e.t));
+  });
+  playTimers.push(setTimeout(function () {
+    playing = false;
+    if (loop) playRecording();
+  }, total + 300));
+}
+document.getElementById('play-btn').addEventListener('click', function () { if (playing) stopPlayback(); else playRecording(); });
+document.getElementById('download-btn').addEventListener('click', function () {
+  var blob = new Blob([JSON.stringify({ app: 'bongo', version: 1, events: recEvents }, null, 2)], { type: 'application/json' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'bongo-recording.json'; a.click();
+  URL.revokeObjectURL(a.href);
+});
+document.getElementById('import-file').addEventListener('change', function () {
+  var f = this.files[0]; if (!f) return;
+  var r = new FileReader();
+  r.onload = function () {
+    try {
+      var data = JSON.parse(r.result);
+      if (!Array.isArray(data.events)) throw new Error('bad format');
+      recEvents = data.events.filter(function (e) { return typeof e.t === 'number' && BONGO_BASE_FREQ[e.drum]; })
+        .map(function (e) { return { t: e.t, drum: e.drum, zone: e.zone === 'edge' ? 'edge' : 'center' }; });
+      document.getElementById('rec-status').textContent = 'JSONを読み込みました';
+      updateRecInfo();
+    } catch (e) { alert('JSONの読み込みに失敗しました'); }
+  };
+  r.readAsText(f);
+});
+
+// ポインターとキーボード
+['macho', 'hembra'].forEach(function (drum) {
+  var el = document.getElementById('drum-' + drum);
+  el.addEventListener('pointerdown', function (ev) {
+    var rect = el.getBoundingClientRect();
+    var dx = ev.clientX - (rect.left + rect.width / 2);
+    var dy = ev.clientY - (rect.top + rect.height / 2);
+    var ratio = Math.sqrt(dx * dx + dy * dy) / (rect.width / 2);
+    onHit(drum, classifyZone(ratio));
+  });
+});
+var KEYMAP = { f: ['macho', 'center'], d: ['macho', 'edge'], j: ['hembra', 'center'], k: ['hembra', 'edge'] };
+document.addEventListener('keydown', function (ev) {
+  if (ev.repeat || ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT') return;
+  var m = KEYMAP[ev.key.toLowerCase()];
+  if (m) onHit(m[0], m[1]);
+});
+document.getElementById('tuning').addEventListener('input', function () {
+  document.getElementById('tuning-val').textContent = this.value;
+});
+
+// リズム練習
+var practice = { active: false, start: 0, expected: [], matched: [], judgements: [] };
+function currentPattern() { return PATTERNS[document.getElementById('pattern').value]; }
+function bpmVal() { return Number(document.getElementById('bpm').value); }
+document.getElementById('demo-btn').addEventListener('click', function () {
+  var pat = currentPattern(), bpm = bpmVal();
+  pat.events.forEach(function (e) {
+    setTimeout(function () { playDrum(e.drum, e.zone); }, beatToMs(e.beat, bpm));
+  });
+});
+document.getElementById('practice-btn').addEventListener('click', function () {
+  var pat = currentPattern(), bpm = bpmVal();
+  practice = { active: true, start: performance.now(),
+    expected: pat.events.map(function (e) { return { t: beatToMs(e.beat, bpm), drum: e.drum, zone: e.zone }; }),
+    matched: [], judgements: [] };
+  document.getElementById('judge').textContent = '練習中… お手本のタイミングで叩いてください';
+  document.getElementById('score').textContent = 'スコア: 0';
+  var total = beatToMs(4, bpm);
+  setTimeout(function () {
+    if (practice.active) {
+      practice.active = false;
+      var missed = practice.expected.length - practice.matched.length;
+      for (var i = 0; i < missed; i++) practice.judgements.push('Miss');
+      document.getElementById('judge').textContent = '終了！';
+      document.getElementById('score').textContent =
+        'スコア: ' + scoreHits(practice.judgements) + ' / ' + (practice.expected.length * 100) +
+        '（Perfect ' + practice.judgements.filter(function (j) { return j === 'Perfect'; }).length +
+        ' / Good ' + practice.judgements.filter(function (j) { return j === 'Good'; }).length +
+        ' / Miss ' + practice.judgements.filter(function (j) { return j === 'Miss'; }).length + '）';
+    }
+  }, total + 800);
+});
+function judgePractice(drum, zone, now) {
+  var elapsed = now - practice.start;
+  var best = -1, bestDiff = Infinity;
+  practice.expected.forEach(function (e, i) {
+    if (practice.matched.indexOf(i) >= 0 || e.drum !== drum || e.zone !== zone) return;
+    var d = Math.abs(elapsed - e.t);
+    if (d < bestDiff) { bestDiff = d; best = i; }
+  });
+  var judgeEl = document.getElementById('judge');
+  if (best < 0) { judgeEl.textContent = 'Miss（対応するお手本がありません）'; practice.judgements.push('Miss'); return; }
+  var diff = elapsed - practice.expected[best].t;
+  var j = judgeTiming(diff);
+  if (j !== 'Miss') practice.matched.push(best);
+  practice.judgements.push(j);
+  judgeEl.textContent = j + '（' + (diff >= 0 ? '+' : '') + Math.round(diff) + ' ms）';
+  document.getElementById('score').textContent = 'スコア: ' + scoreHits(practice.judgements);
+}
+
+// メトロノーム
+var metroTimer = null;
+function metroTick() {
+  var ac = ctx(), t = ac.currentTime;
+  var osc = ac.createOscillator(), g = ac.createGain();
+  osc.type = 'square'; osc.frequency.value = 1200;
+  g.gain.setValueAtTime(0.15 * volumeVal(), t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+  osc.connect(g); g.connect(ac.destination); osc.start(t); osc.stop(t + 0.06);
+  var dot = document.getElementById('beat-dot');
+  dot.classList.add('on'); setTimeout(function () { dot.classList.remove('on'); }, 120);
+}
+function startMetro() { stopMetro(); metroTimer = setInterval(metroTick, beatToMs(1, bpmVal())); metroTick(); }
+function stopMetro() { if (metroTimer) clearInterval(metroTimer); metroTimer = null; }
+document.getElementById('metro-btn').addEventListener('click', function () {
+  if (metroTimer) { stopMetro(); this.textContent = 'メトロノーム ON'; }
+  else { startMetro(); this.textContent = 'メトロノーム OFF'; }
+});
+document.getElementById('bpm').addEventListener('input', function () {
+  document.getElementById('bpm-val').textContent = this.value;
+  if (metroTimer) startMetro();
+});
+updateRecInfo();
+</script>
+</body>
+</html>
